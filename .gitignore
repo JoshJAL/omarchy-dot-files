@@ -55,6 +55,7 @@
 /.config/git/local
 !/.config/mise/
 !/.config/repo-lag/
+!/.config/wireplumber/
 !/.config/brave-flags.conf
 !/.config/brave-origin-beta-flags.conf
 !/.config/chrome-flags.conf
