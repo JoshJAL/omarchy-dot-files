@@ -1,0 +1,333 @@
+#!/usr/bin/python3
+
+# Join a (hidden) Wi-Fi network with an explicit security type.
+#
+# Companion to the joshjal.network bar panel ("Other..." row). The stock
+# `omarchy network wifi connect` has no security-type option and guesses WPA2
+# vs WPA3 by scanning, which cannot work for a hidden SSID. This helper takes
+# the type from the caller instead. Secrets are read from stdin only, never
+# argv, and are never echoed. Profile handling mirrors omarchy-network-wifi:
+# create a profile, set the secret through `nmcli connection edit` stdin,
+# bring it up, then enable autoconnect; on any failure delete only the profile
+# this run created.
+
+"""Usage: omarchy-wifi-join-hidden --ssid NAME --security TYPE [--identity USER]
+                                    [--interface DEV] [--dry-run]
+
+TYPE is one of: none, wpa, wpa2wpa3, wpa3, wpa-eap, wpa2-eap, wpa3-eap.
+Every type except `none` reads one line (the password) from stdin.
+The Enterprise types are PEAP/MSCHAPv2 and need --identity.
+--dry-run prints the nmcli profile arguments as JSON and exits; it touches
+neither NetworkManager nor stdin.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import uuid as uuid_mod
+
+PROG = "omarchy-wifi-join-hidden"
+
+SECURITY_TYPES = ("none", "wpa", "wpa2wpa3", "wpa3", "wpa-eap", "wpa2-eap", "wpa3-eap")
+EAP_TYPES = ("wpa-eap", "wpa2-eap", "wpa3-eap")
+
+
+class UsageError(Exception):
+    pass
+
+
+class CancelledError(BaseException):
+    pass
+
+
+def _handle_sigterm(_signum, _frame):
+    raise CancelledError("cancelled")
+
+
+def c_env():
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    return env
+
+
+def run_cmd(args, *, input_text=None, check=False, timeout=None):
+    try:
+        proc = subprocess.run(
+            args,
+            input=input_text,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=c_env(),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"command timed out: {args[0]} {args[1] if len(args) > 1 else ''}".strip()) from exc
+    if check and proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(msg or f"{args[0]} exited with status {proc.returncode}")
+    return proc
+
+
+def nm_split_escaped(line):
+    """Split an nmcli `-t` line on unescaped `:` and unescape `\\:` / `\\\\`."""
+    fields, cur, esc = [], [], False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            fields.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if esc:
+        cur.append("\\")
+    fields.append("".join(cur))
+    return fields
+
+
+def has_control_chars(text):
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
+def validate_ssid(ssid):
+    if not ssid or not ssid.strip():
+        raise UsageError("network name cannot be empty")
+    if has_control_chars(ssid):
+        raise UsageError("network name cannot contain control characters")
+    if len(ssid.encode("utf-8")) > 32:
+        raise UsageError("network name must be 32 bytes or fewer")
+
+
+def validate_identity(identity):
+    if not identity or not identity.strip():
+        raise UsageError("username cannot be empty")
+    if has_control_chars(identity):
+        raise UsageError("username cannot contain control characters")
+
+
+def validate_secret(security, secret):
+    if not secret:
+        raise UsageError("password cannot be empty")
+    if has_control_chars(secret):
+        raise UsageError("password cannot contain newlines or control characters")
+    if secret != secret.strip():
+        raise UsageError("password cannot start or end with whitespace")
+    if security in ("wpa", "wpa2wpa3"):
+        is_hex_psk = len(secret) == 64 and all(c in "0123456789abcdefABCDEF" for c in secret)
+        if not (8 <= len(secret) <= 63 or is_hex_psk):
+            raise UsageError("Wi-Fi password must be 8-63 characters (or 64 hex characters)")
+
+
+def secret_property(security):
+    return "802-1x.password" if security in EAP_TYPES else "wifi-sec.psk"
+
+
+def build_add_args(ssid, security, identity, con_uuid):
+    """The `nmcli connection add` argument list for this network. No secrets."""
+    if security not in SECURITY_TYPES:
+        raise UsageError(f"unknown security type '{security}'")
+    args = [
+        "nmcli", "connection", "add", "type", "wifi",
+        "con-name", ssid,
+        "ssid", ssid,
+        "connection.uuid", con_uuid,
+        "connection.autoconnect", "no",
+        "802-11-wireless.hidden", "yes",
+    ]
+    if security == "wpa":
+        args += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.proto", "wpa"]
+    elif security == "wpa2wpa3":
+        args += ["wifi-sec.key-mgmt", "wpa-psk"]
+    elif security == "wpa3":
+        args += ["wifi-sec.key-mgmt", "sae"]
+    elif security in EAP_TYPES:
+        args += [
+            "wifi-sec.key-mgmt", "wpa-eap",
+            "802-1x.eap", "peap",
+            "802-1x.phase2-auth", "mschapv2",
+            "802-1x.identity", identity,
+            "802-1x.auth-timeout", "8",
+        ]
+        if security == "wpa-eap":
+            args += ["wifi-sec.proto", "wpa"]
+        else:
+            args += ["wifi-sec.proto", "rsn"]
+        if security == "wpa3-eap":
+            args += ["wifi-sec.pmf", "required"]
+    return args
+
+
+def nm_set_secret_via_edit(profile_uuid, prop, secret):
+    """Write a secret via `nmcli connection edit` stdin so it never appears in argv."""
+    script = f"set {prop} {secret}\nsave\nquit\n"
+    proc = run_cmd(["nmcli", "connection", "edit", "uuid", profile_uuid], input_text=script, check=True)
+    for stream in (proc.stderr, proc.stdout):
+        for line in stream.splitlines():
+            if line.strip().startswith("Error:"):
+                raise RuntimeError(line.strip())
+
+
+def cleanup_failed_profile(con_uuid):
+    """Cancel an in-progress activation and delete the profile, uninterrupted."""
+    prev = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        run_cmd(["nmcli", "connection", "down", "uuid", con_uuid], timeout=3)
+        run_cmd(["nmcli", "connection", "delete", "uuid", con_uuid], timeout=3)
+    except Exception:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, prev)
+
+
+def wifi_device(preferred):
+    proc = run_cmd(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"], check=True)
+    devices = []
+    for line in proc.stdout.splitlines():
+        parts = nm_split_escaped(line)
+        if len(parts) >= 3 and parts[1] == "wifi":
+            devices.append((parts[0], parts[2]))
+    if preferred:
+        for name, _state in devices:
+            if name == preferred:
+                return name
+        raise RuntimeError(f"Wi-Fi interface '{preferred}' not found")
+    for name, state in devices:
+        if state == "connected":
+            return name
+    if devices:
+        return devices[0][0]
+    raise RuntimeError("no Wi-Fi interface found")
+
+
+def older_profiles_for(ssid, iface, keep_uuid):
+    """UUIDs of other saved Wi-Fi profiles for this SSID usable on `iface`."""
+    proc = run_cmd(["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show"], check=True)
+    found = []
+    for line in proc.stdout.splitlines():
+        parts = nm_split_escaped(line)
+        if len(parts) < 2 or parts[1] != "802-11-wireless" or parts[0] == keep_uuid:
+            continue
+        meta = run_cmd(
+            ["nmcli", "-e", "no", "-g", "802-11-wireless.ssid,connection.interface-name",
+             "connection", "show", "uuid", parts[0]]
+        ).stdout.splitlines()
+        profile_ssid = meta[0].strip() if meta else ""
+        bound = meta[1].strip() if len(meta) > 1 else ""
+        if bound == "--":
+            bound = ""
+        if profile_ssid == ssid and bound in ("", iface):
+            found.append(parts[0])
+    return found
+
+
+def join(ssid, security, identity, secret, iface_arg):
+    if run_cmd(["nmcli", "radio", "wifi"], check=True).stdout.strip().lower() != "enabled":
+        run_cmd(["nmcli", "radio", "wifi", "on"], check=True)
+    iface = wifi_device(iface_arg)
+
+    con_uuid = str(uuid_mod.uuid4())
+    add_args = build_add_args(ssid, security, identity, con_uuid)
+    created = False
+    try:
+        run_cmd(add_args, check=True)
+        created = True
+        if security != "none":
+            nm_set_secret_via_edit(con_uuid, secret_property(security), secret)
+        run_cmd(
+            ["nmcli", "--wait", "28", "connection", "up", "uuid", con_uuid, "ifname", iface],
+            check=True,
+            timeout=30,
+        )
+        run_cmd(["nmcli", "connection", "modify", "uuid", con_uuid, "connection.autoconnect", "yes"], check=True)
+    except BaseException:
+        if created:
+            cleanup_failed_profile(con_uuid)
+        raise
+
+    # Success: this profile replaces any older saved one for the same SSID, so
+    # a previous wrong-password attempt cannot shadow it. Failure above never
+    # reaches here, so a working saved profile is only ever replaced by a
+    # working one.
+    try:
+        for old in older_profiles_for(ssid, iface, con_uuid):
+            run_cmd(["nmcli", "connection", "delete", "uuid", old], timeout=5)
+    except Exception:
+        pass
+    return iface
+
+
+def parse_args(argv):
+    opts = {"ssid": None, "security": None, "identity": None, "interface": None, "dry_run": False}
+    value_flags = {"--ssid": "ssid", "--security": "security", "--identity": "identity", "--interface": "interface"}
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok in value_flags:
+            if i + 1 >= len(argv):
+                raise UsageError(f"{tok} requires a value")
+            opts[value_flags[tok]] = argv[i + 1]
+            i += 2
+        elif tok == "--dry-run":
+            opts["dry_run"] = True
+            i += 1
+        else:
+            raise UsageError(f"unknown argument '{tok}'")
+    if opts["ssid"] is None:
+        raise UsageError("--ssid is required")
+    if opts["security"] is None:
+        raise UsageError("--security is required")
+    if opts["security"] not in SECURITY_TYPES:
+        raise UsageError(f"--security must be one of: {', '.join(SECURITY_TYPES)}")
+    return opts
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv):
+        print(__doc__, end="")
+        return 0
+
+    opts = parse_args(argv)
+    ssid, security, identity = opts["ssid"], opts["security"], opts["identity"]
+    validate_ssid(ssid)
+    if security in EAP_TYPES:
+        validate_identity(identity)
+    elif identity is not None:
+        raise UsageError("--identity only applies to Enterprise security types")
+
+    if opts["dry_run"]:
+        print(json.dumps({
+            "args": build_add_args(ssid, security, identity, "00000000-0000-0000-0000-000000000000"),
+            "secretProperty": None if security == "none" else secret_property(security),
+        }))
+        return 0
+
+    secret = None
+    if security != "none":
+        secret = sys.stdin.readline().rstrip("\r\n")
+        validate_secret(security, secret)
+
+    iface = join(ssid, security, identity, secret, opts["interface"])
+    print(f"Connected to {ssid} on {iface}")
+    return 0
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except CancelledError:
+        raise SystemExit(143)
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    except UsageError as exc:
+        sys.stderr.write(f"{PROG}: {exc}\n")
+        raise SystemExit(2)
+    except (RuntimeError, OSError) as exc:
+        sys.stderr.write(f"{PROG}: {exc}\n")
+        raise SystemExit(1)

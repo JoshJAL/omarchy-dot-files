@@ -88,6 +88,7 @@
 !/.config/omarchy/plugins/joshjal.menu/
 !/.config/omarchy/plugins/joshjal.tray/
 !/.config/omarchy/plugins/joshjal.vpn/
+!/.config/omarchy/plugins/joshjal.network/
 
 # --- ~/.local --------------------------------------------------------------
 # ~/.local/bin also holds generated mise wrappers, so name our scripts rather
