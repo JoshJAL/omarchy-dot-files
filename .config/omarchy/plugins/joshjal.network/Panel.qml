@@ -110,7 +110,7 @@ Panel {
   // connecting or after a failure.
   property string otherStep: ""  // "" | "name" | "security" | "password" | "connecting"
   property string otherName: ""
-  property string otherSecurityId: Model.hiddenDefaultSecurity
+  property string otherSecurityId: Model.HIDDEN_DEFAULT_SECURITY
   property string otherIdentity: ""
   property string otherPassword: ""
   property string otherError: ""
@@ -1095,7 +1095,7 @@ Panel {
 
   function resetOther() {
     otherName = ""
-    otherSecurityId = Model.hiddenDefaultSecurity
+    otherSecurityId = Model.HIDDEN_DEFAULT_SECURITY
     otherIdentity = ""
     otherPassword = ""
     otherError = ""
