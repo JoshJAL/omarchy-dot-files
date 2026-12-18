@@ -262,3 +262,11 @@ end)
 -- SUPER+ALT+T, next to SUPER+T (floating/tiling). Stock command; it flips
 -- bar.transparent in ~/.config/omarchy/shell.json, which the shell hot-reloads.
 o.bind("SUPER + ALT + T", "Toggle bar transparency", "omarchy bar transparent toggle")
+
+-- Share the clipboard with paired Tether devices on demand.
+-- Replaces the stock SUPER+SHIFT+C (HEY Calendar web app).
+o.rebind("SUPER + SHIFT + C", "Share clipboard (Tether)", "tether --share-clipboard")
+
+-- Un-minimize: SUPER+M sends a window to the dock; the dock was the only way
+-- back. SUPER+ALT+M restores the most recently used minimized window.
+o.bind("SUPER + ALT + M", "Restore minimized window", os.getenv("HOME") .. "/.local/bin/hypr-unminimize")
