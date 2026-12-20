@@ -14,8 +14,8 @@
 # class-regex|launch command, in tab order
 APPS=(
   '^slack$|setsid uwsm-app -- slack'
-  'outlook|setsid omarchy-launch-webapp https://outlook.office.com/mail/'
-  'teams|setsid omarchy-launch-webapp https://teams.microsoft.com/v2/'
+  '^outlook-for-linux$|setsid uwsm-app -- /opt/outlook-for-linux/outlook-for-linux'
+  '^teams-for-linux$|setsid uwsm-app -- /opt/teams-for-linux/teams-for-linux'
 )
 
 # Print the address of the first window whose class matches $1 (empty if none).
@@ -47,7 +47,7 @@ for entry in "${APPS[@]}"; do
     # out the timeout for a window that will never appear.
     read -ra argv <<<"$cmd"
     bin=${argv[0]}; [[ $bin == setsid ]] && bin=${argv[1]}
-    [[ $bin == uwsm-app ]] && bin=${argv[3]:-slack}
+    [[ $bin == uwsm-app ]] && bin=${argv[3]:-slack}  # argv: setsid uwsm-app -- <bin>
     command -v "$bin" >/dev/null || continue
     $cmd >/dev/null 2>&1 &
     addr=$(wait_for "$cls") || continue

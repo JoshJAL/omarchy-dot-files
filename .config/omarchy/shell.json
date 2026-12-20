@@ -9,52 +9,6 @@
           "verticalFormat": "h\n—\nmm\nAP"
         }
       ],
-      "left": [
-        {
-          "id": "joshjal.menu"
-        },
-        {
-          "id": "omarchy.workspaces"
-        },
-        {
-          "classIconOverrides": {
-            "com.t3tools.T3Code": "t3code"
-          },
-          "id": "joshjal.taskbar",
-          "includeSpecial": true,
-          "previewDelay": 320
-        }
-      ],
-      "right": [
-        {
-          "id": "joshjal.tray"
-        },
-        {
-          "id": "joshjal.agents"
-        },
-        {
-          "id": "omarchy.bluetooth"
-        },
-        {
-          "id": "omarchy.network"
-        },
-        {
-          "id": "omarchy.audio"
-        },
-        {
-          "exec": "~/.config/omarchy/bar/scripts/cpu-status",
-          "id": "cpu",
-          "interval": 5,
-          "onClick": "omarchy-launch-or-focus-tui btop",
-          "type": "command"
-        },
-        {
-          "id": "omarchy.monitor"
-        },
-        {
-          "id": "omarchy.power"
-        }
-      ],
       "centerBegin": [
         {
           "id": "omarchy.indicators"
@@ -62,7 +16,6 @@
       ],
       "centerEnd": [
         {
-          "id": "omarchy.elsewhen",
           "cities": [
             {
               "name": "New York",
@@ -84,7 +37,8 @@
               "name": "Los Angeles",
               "zone": "America/Los_Angeles"
             }
-          ]
+          ],
+          "id": "omarchy.elsewhen"
         },
         {
           "id": "omarchy.weather"
@@ -93,24 +47,73 @@
           "id": "omarchy.system-update"
         }
       ],
+      "left": [
+        {
+          "id": "omarchy.workspaces"
+        },
+        {
+          "id": "omarchy.menu"
+        },
+        {
+          "classIconOverrides": {
+            "com.t3tools.T3Code": "t3code"
+          },
+          "id": "joshjal.taskbar",
+          "includeSpecial": true,
+          "previewDelay": 320
+        }
+      ],
+      "right": [
+        {
+          "id": "omarchy.tray"
+        },
+        {
+          "id": "omarchy.agents"
+        },
+        {
+          "id": "omarchy.bluetooth"
+        },
+        {
+          "id": "joshjal.network"
+        },
+        {
+          "id": "omarchy.mv7plus"
+        },
+        {
+          "id": "omarchy.audio"
+        },
+        {
+          "exec": "~/.config/omarchy/bar/scripts/cpu-status",
+          "id": "cpu",
+          "interval": 5,
+          "onClick": "omarchy-launch-or-focus-tui btop",
+          "type": "command"
+        },
+        {
+          "id": "omarchy.monitor"
+        },
+        {
+          "id": "omarchy.power"
+        }
+      ],
       "tray": [
         {
           "id": "omarchy.tailscale"
         },
         {
-          "id": "proton-vpn",
-          "type": "command",
           "exec": "~/.config/omarchy/bar/scripts/proton-status",
+          "id": "proton-vpn",
           "interval": 10,
-          "onClick": "setsid -f protonvpn-app"
+          "onClick": "setsid -f protonvpn-app",
+          "type": "command"
         },
         {
-          "id": "localsend",
-          "type": "command",
           "exec": "~/.config/omarchy/bar/scripts/localsend-status",
+          "id": "localsend",
           "interval": 3,
           "onClick": "omarchy-launch-or-focus localsend_app 'localsend'",
-          "onRightClick": "pkill -x 'localsend|localsend_app'"
+          "onRightClick": "pkill -x 'localsend|localsend_app'",
+          "type": "command"
         },
         {
           "id": "omarchy.keyboard-layout"
@@ -120,22 +123,25 @@
     "position": "top",
     "transparent": false
   },
-  "cloneSourceRestores": [
-    "joshjal.notifications",
-    "joshjal.menu"
-  ],
-  "disabledPlugins": [
-    "omarchy.notifications",
-    "omarchy.menu"
-  ],
+  "dock": {
+    "background": "auto",
+    "pinned": [
+      "folio",
+      "omarchy-browser",
+      "omarchy-terminal",
+      "omarchy-agent",
+      "omacalc",
+      "omawrite",
+      "cliamp",
+      "Game Vibes",
+      "t3code"
+    ],
+    "visibility": "hidden"
+  },
   "idle": {
     "lock": 3600,
     "screensaver": 1800
   },
-  "plugins": [
-    {
-      "id": "joshjal.notifications"
-    }
-  ],
+  "plugins": [],
   "version": 1
 }

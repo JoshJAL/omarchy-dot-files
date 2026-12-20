@@ -33,9 +33,7 @@
 	insteadOf = https://gitlab.com/
 [credential "https://github.com"]
 	helper = 
-	helper = !\"$HOME/.local/share/mise/shims/gh\" auth git-credential
 [credential "https://gist.github.com"]
 	helper = 
-	helper = !\"$HOME/.local/share/mise/shims/gh\" auth git-credential
 [include]
 	path = ~/.config/git/local

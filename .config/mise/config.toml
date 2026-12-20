@@ -14,6 +14,7 @@ node = "26.14.0"
 "github:anomalyco/opencode" = { version = "latest", lazy_bins = ["opencode"], minimum_release_age = "0s", lazy = true, auto_update = "4h" }
 pnpm = "latest"
 rust = "latest"
+go = "latest"
 
 [env]
 # Use sharp's bundled libvips instead of building against the pacman libvips
