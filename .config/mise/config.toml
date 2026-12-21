@@ -15,6 +15,7 @@ node = "26.14.0"
 pnpm = "latest"
 rust = "latest"
 go = "latest"
+aws-cli = "latest"
 
 [env]
 # Use sharp's bundled libvips instead of building against the pacman libvips
